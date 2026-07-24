@@ -502,10 +502,13 @@ async function signInTauriSupabase(): Promise<AuthUser> {
       } catch (err) {
         settled = true; await cleanup(); reject(err);
       }
-    }).then((fn) => {
+    }).then(async (fn) => {
       unlisten = fn;
       log("signInTauriSupabase() — opening system browser");
-      openUrl(data.url!);
+      try { await openUrl(data.url!); } catch (e) {
+        log("signInTauriSupabase() — openUrl failed:", e);
+        settled = true; clearTimeout(timeout); await cleanup(); reject(new Error("Failed to open browser: " + e));
+      }
     }).catch((err: unknown) => {
       settled = true; clearTimeout(timeout); reject(new Error("Failed to register listener: " + String(err)));
     });
@@ -520,7 +523,19 @@ export async function signIn(): Promise<AuthUser> {
     throw new Error("Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env file.");
   }
 
-  const user = inTauri ? await signInTauriSupabase() : await signInWebSupabase();
+  if (inTauri) {
+    // Fire-and-forget: return a placeholder immediately. The auth state listener
+    // will detect the completed Supabase session and update the UI.
+    signInTauriSupabase().then((user) => {
+      log("signIn() — Supabase auth succeeded");
+    }).catch((err) => {
+      log("signIn() — Supabase auth failed:", err);
+      notifyListeners(null);
+    });
+    return { id: "pending", name: "Signing in…" };
+  }
+
+  const user = await signInWebSupabase();
   log("signIn() — Supabase auth succeeded");
   return user;
 }
