@@ -504,12 +504,10 @@ async function signInTauriSupabase(): Promise<AuthUser> {
       }
     }).then((fn) => {
       unlisten = fn;
-      log("signInTauriSupabase() — opening in system browser");
-      // Use high-level import to avoid blocking
-      import("@tauri-apps/plugin-opener").then(({ openUrl }) => {
-        openUrl(data.url!);
-      });
-      log("signInTauriSupabase() — browser requested");
+      log("signInTauriSupabase() — COPY THIS URL INTO YOUR BROWSER:", data.url);
+      console.log("=== OAUTH URL ===");
+      console.log(data.url);
+      console.log("=== COPY AND OPEN IN BROWSER ===");
     }).catch((err: unknown) => {
       settled = true; clearTimeout(timeout); reject(new Error("Failed to register listener: " + String(err)));
     });
