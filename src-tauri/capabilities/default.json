@@ -16,6 +16,7 @@
     "core:window:allow-set-shadow",
     "oauth:default",
     "opener:default",
+    "opener:allow-open-url",
     {
       "identifier": "fs:scope",
       "allow": [

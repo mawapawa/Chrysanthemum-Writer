@@ -502,13 +502,14 @@ async function signInTauriSupabase(): Promise<AuthUser> {
       } catch (err) {
         settled = true; await cleanup(); reject(err);
       }
-    }).then(async (fn) => {
+    }).then((fn) => {
       unlisten = fn;
-      log("signInTauriSupabase() — opening system browser");
-      try { await openUrl(data.url!); } catch (e) {
-        log("signInTauriSupabase() — openUrl failed:", e);
-        settled = true; clearTimeout(timeout); await cleanup(); reject(new Error("Failed to open browser: " + e));
-      }
+      log("signInTauriSupabase() — opening in system browser");
+      // Use high-level import to avoid blocking
+      import("@tauri-apps/plugin-opener").then(({ openUrl }) => {
+        openUrl(data.url!);
+      });
+      log("signInTauriSupabase() — browser requested");
     }).catch((err: unknown) => {
       settled = true; clearTimeout(timeout); reject(new Error("Failed to register listener: " + String(err)));
     });
