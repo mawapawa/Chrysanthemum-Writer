@@ -16,4 +16,9 @@ export interface ProjectRepository {
   createProject(input: CreateProjectInput): Promise<VNProject>;
   listProjects(): Promise<ProjectSummary[]>;
   getProject(projectId: string): Promise<VNProject>;
+  saveProject(project: VNProject, ownerId?: string): Promise<void>;
+  subscribeToProject(
+    projectId: string,
+    onUpdate: (project: VNProject) => void,
+  ): () => void;
 }

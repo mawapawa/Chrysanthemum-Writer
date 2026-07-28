@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { VNProject, StoryNode } from "./types";
 import { generateDisplayId } from "./utils/displayIds";
 import FlowchartCanvas from "./components/FlowchartCanvas";
@@ -13,16 +13,17 @@ import CalendarManager from "./components/CalendarManager";
 import Dashboard from "./components/Dashboard";
 import { migrateProject } from "./utils/schemaMigration";
 import { exportToCSV, importFromCSV } from "./utils/localization";
-import { listProjectFiles, loadProject, saveProject, deleteProjectFile, migrateFromLocalStorage, migrateFromOldPath } from "./services/fileStore";
-import { loadProjectFromDrive, scanDriveForProjects } from "./services/drive";
+import { listProjectFiles, loadProject, saveProject as saveToDisk, deleteProjectFile, migrateFromLocalStorage, migrateFromOldPath } from "./services/fileStore";
+import { saveProject as saveToSupabase, subscribeToProject } from "./services/projectService";
+
 import {
   Package, Users, Layers, BookOpen, Settings, Pencil, Clock, BarChart3
 } from "lucide-react";
 import SearchPalette from "./components/SearchPalette";
 import { VerticalSlice } from "./dev/VerticalSlice";
 
-import { useDriveSync } from "./hooks/useDriveSync";
 import { useAuth } from "./hooks/useAuth";
+
 import { tryHandleOAuthRedirect } from "./services/auth";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -125,14 +126,14 @@ export default function App() {
   const [centerNodeTrigger, setCenterNodeTrigger] = useState<{ id: string; timestamp: number } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
-
+  const skipSupabaseSaveRef = useRef(false);
 
   const [isProjectsModalOpen, setIsProjectsModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [editingDescription, setEditingDescription] = useState(false);
-  const [driveProjects, setDriveProjects] = useState<Array<{ fileId: string; name: string; modifiedTime: string }> | null>(null);
-  const [loadingDrive, setLoadingDrive] = useState(false);
+  const [supabaseSyncStatus, setSupabaseSyncStatus] = useState<"idle" | "saving" | "synced" | "error">("idle");
+  const [supabaseSyncError, setSupabaseSyncError] = useState<string | null>(null);
 
   const { user, signIn, signOut } = useAuth();
 
@@ -194,62 +195,55 @@ export default function App() {
     })();
   }, []);
 
-  // Auto-save to disk (debounced) — guard against blank project overwriting real data
+  // Auto-save to disk and Supabase (debounced)
   useEffect(() => {
     if (loading || project === BLANK_PROJECT) return;
     const timer = setTimeout(async () => {
       try {
-        const name = await saveProject(project, currentFileName || undefined);
+        const name = await saveToDisk(project, currentFileName || undefined);
         if (name && !currentFileName) setCurrentFileName(name);
       } catch (e) {
-        console.error("Auto-save failed", e);
+        console.error("Auto-save to disk failed", e);
       }
+      if (user && !skipSupabaseSaveRef.current) {
+        setSupabaseSyncStatus("saving");
+        try {
+          await saveToSupabase(project);
+          setSupabaseSyncStatus("synced");
+          setSupabaseSyncError(null);
+          setTimeout(() => setSupabaseSyncStatus("idle"), 3000);
+        } catch (e) {
+          setSupabaseSyncStatus("error");
+          setSupabaseSyncError(e instanceof Error ? e.message : String(e));
+        }
+      }
+      skipSupabaseSaveRef.current = false;
     }, 2000);
     return () => clearTimeout(timer);
-  }, [project, loading]);
+  }, [project, loading, user]);
 
-  // On-load Drive version check — picks the newer version without blocking startup
+  // Realtime subscription — receive remote project changes
   useEffect(() => {
-    if (loading || !project.driveFolderId || !project.driveFileId) return;
-    (async () => {
-      const driveProject = await loadProjectFromDrive(project.driveFileId!);
-      if (driveProject && driveProject.lastModified > project.lastModified) {
-        setProject(driveProject);
+    if (!user || loading || project === BLANK_PROJECT) return;
+    const unsub = subscribeToProject(project.id, (remote) => {
+      if (remote.lastModified !== project.lastModified) {
+        skipSupabaseSaveRef.current = true;
+        setProject((prev) => ({ ...prev, ...remote }));
       }
-    })();
-  }, [loading]);
+    });
+    return () => unsub();
+  }, [user, loading, project.id, project.lastModified]);
 
   // Sync project name to document title
   useEffect(() => {
     document.title = `${project.name} — Chrysanthemum`;
   }, [project.name]);
 
-  // After sign-in: scan Drive for project files
-  useEffect(() => {
-    if (loading || !user || project !== BLANK_PROJECT) return;
-    (async () => {
-      const found = await scanDriveForProjects();
-      if (found.length > 0) {
-        const proj = await loadProjectFromDrive(found[0].fileId);
-        if (proj) {
-          setProject(proj);
-          setAllProjects([proj]);
-        }
-      }
-    })();
-  }, [user, loading]);
-
   // Web fallback: also save to localStorage
   useEffect(() => {
     if (loading || project === BLANK_PROJECT) return;
     localStorage.setItem("chrysanthemum_project", JSON.stringify(project));
   }, [project, loading]);
-
-  const handleFileId = useCallback((fileId: string) => {
-    setProject(prev => ({ ...prev, driveFileId: fileId }));
-  }, []);
-
-  const { status: syncStatus, errorMsg: syncError, syncNow } = useDriveSync(project, handleFileId);
 
   const [allProjects, setAllProjects] = useState<VNProject[]>([]);
 
@@ -327,7 +321,7 @@ export default function App() {
   };
 
   const handleSelectProject = async (proj: VNProject) => {
-    try { await saveProject(project, currentFileName || undefined); } catch {}
+    try { await saveToDisk(project, currentFileName || undefined); } catch {}
     setProject(proj);
     setSelectedNodeId(proj.startNodeId);
     setIsProjectsModalOpen(false);
@@ -397,35 +391,6 @@ export default function App() {
       }
     };
     input.click();
-  };
-
-  const handleLoadDriveProjects = async () => {
-    setLoadingDrive(true);
-    try {
-      const found = await scanDriveForProjects();
-      setDriveProjects(found.map(f => ({ fileId: f.fileId, name: f.name || "Untitled", modifiedTime: f.modifiedTime || "" })));
-    } catch (e) {
-      console.error("[DRIVE] scan failed", e);
-      setDriveProjects([]);
-    }
-    setLoadingDrive(false);
-  };
-
-  const handleSelectDriveProject = async (fileId: string) => {
-    try {
-      const proj = await loadProjectFromDrive(fileId);
-      if (proj) {
-        setProject(proj);
-        setAllProjects(prev => {
-          const exists = prev.find(p => p.id === proj.id);
-          return exists ? prev.map(p => p.id === proj.id ? proj : p) : [...prev, proj];
-        });
-        setSelectedNodeId(proj.startNodeId);
-        setIsProjectsModalOpen(false);
-      }
-    } catch (e) {
-      console.error("[DRIVE] load failed", e);
-    }
   };
 
   const handleImportJSON = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -620,7 +585,7 @@ export default function App() {
           </div>
         </div>
         <div className="flex items-center flex-wrap gap-2 w-full sm:w-auto justify-end">
-          <SyncIndicator status={syncStatus} errorMsg={syncError} onSyncNow={syncNow} />
+          <SyncIndicator status={supabaseSyncStatus} errorMsg={supabaseSyncError} onSyncNow={() => {}} />
           <button onClick={() => setIsSettingsOpen(true)} className="p-2 glass-button text-slate-400 hover:text-indigo-400 rounded-xl cursor-pointer">
             <Settings className="w-3.5 h-3.5" />
           </button>
@@ -718,32 +683,6 @@ export default function App() {
                 <span>📂 Import Project from File</span>
                 <input type="file" accept=".json,.chrysanthemum" onChange={handleImportJSON} className="hidden" />
               </label>
-              {user ? (
-                <div>
-                  <button onClick={handleLoadDriveProjects} disabled={loadingDrive}
-                    className="w-full flex items-center justify-center gap-2 p-2 glass-button text-slate-300 text-xs font-bold rounded-xl cursor-pointer disabled:opacity-50">
-                    ☁️ {loadingDrive ? "Scanning Drive..." : "Load from Google Drive"}
-                  </button>
-                  {driveProjects !== null && (
-                    <div className="mt-2 max-h-40 overflow-y-auto space-y-1">
-                      {driveProjects.length === 0 ? (
-                        <p className="text-[10px] text-slate-500 text-center py-2">No Chrysanthemum projects found in Drive.</p>
-                      ) : (
-                        driveProjects.map(fp => (
-                          <button key={fp.fileId} onClick={() => handleSelectDriveProject(fp.fileId)}
-                            className="w-full text-left px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800/60 rounded-lg transition-colors cursor-pointer truncate flex items-center gap-2">
-                            <span>📄</span>
-                            <span className="truncate flex-1">{fp.name.replace(/\.(chrysanthemum|json)$/, "").replace(/^chrysanthemum-/, "").replace(/-[0-9]{6}$/, "")}</span>
-                            <span className="text-[9px] text-slate-500 shrink-0">{new Date(fp.modifiedTime).toLocaleDateString()}</span>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <p className="text-[10px] text-slate-500 text-center italic">Sign in via Settings to load from Drive.</p>
-              )}
             </div>
           </div>
         </div>
@@ -751,8 +690,6 @@ export default function App() {
 
       {isSettingsOpen && (
         <SettingsDialog
-          project={project}
-          onUpdateProject={handleUpdateProject}
           onClose={() => setIsSettingsOpen(false)}
           user={user}
           signIn={signIn}

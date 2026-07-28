@@ -1,6 +1,5 @@
-use tauri::Emitter;
-use std::io::{Read, Write};
-use std::net::TcpListener;
+use tauri::{Emitter, Manager};
+use url::Url;
 
 #[tauri::command]
 async fn start_oauth_server(window: tauri::Window) -> Result<u16, String> {
@@ -15,65 +14,54 @@ fn cancel_oauth_server(port: u16) -> Result<(), String> {
     tauri_plugin_oauth::cancel(port).map_err(|err| err.to_string())
 }
 
-/// Starts an HTTP server for Supabase OAuth callbacks. Tries ports 54321-54330.
-/// Returns immediately after binding — does not block the main thread.
+/// Opens a WebviewWindow for Supabase OAuth and intercepts the redirect via onNavigation.
+/// Hash fragments (#access_token=...) are invisible to HTTP servers but are visible here.
+/// Reuses an existing window if one is already open.
 #[tauri::command]
-async fn start_fixed_oauth_server(window: tauri::Window) -> Result<u16, String> {
-    use std::sync::atomic::{AtomicU16, Ordering};
-
-    let bound_port = std::sync::Arc::new(AtomicU16::new(0));
-    let bound_port_clone = bound_port.clone();
-
-    std::thread::spawn(move || {
-        for port in 54321u16..54331u16 {
-            match TcpListener::bind(("127.0.0.1", port)) {
-                Ok(listener) => {
-                    let actual_port = match listener.local_addr() {
-                        Ok(addr) => addr.port(),
-                        Err(_) => continue,
-                    };
-                    println!("[FIXED_OAUTH] Listening on 127.0.0.1:{}", actual_port);
-                    bound_port_clone.store(actual_port, Ordering::SeqCst);
-
-                    for stream in listener.incoming() {
-                        match stream {
-                            Ok(mut stream) => {
-                                let mut buf = [0u8; 4096];
-                                if let Ok(n) = stream.read(&mut buf) {
-                                    let request = String::from_utf8_lossy(&buf[..n]);
-                                    if let Some(line) = request.lines().next() {
-                                        if let Some(path) = line.split_whitespace().nth(1) {
-                                            let full_url = format!("http://127.0.0.1:{}{}", actual_port, path);
-                                            if full_url.contains("?code=") || full_url.contains("&code=") || full_url.contains("?error=") {
-                                                let _ = window.emit("oauth_redirect", &full_url);
-                                                let _ = stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1\r\nContent-Length: 0\r\n\r\n");
-                                                return;
-                                            }
-                                        }
-                                    }
-                                }
-                                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK");
-                            }
-                            Err(_) => break,
-                        }
-                    }
-                    return;
-                }
-                Err(e) => { println!("[FIXED_OAUTH] Port {} failed: {}", port, e); }
-            }
-        }
-    });
-
-    // Poll until the port is set (spawned thread binds within milliseconds)
-    for _ in 0..200 {
-        let p = bound_port.load(Ordering::SeqCst);
-        if p != 0 {
-            return Ok(p);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+async fn open_oauth_window(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    url: String,
+) -> Result<(), String> {
+    // If a window with this label already exists, don't create a duplicate
+    if app.get_webview_window("google-oauth").is_some() {
+        return Ok(());
     }
 
-    Err("Server failed to bind within timeout".to_string())
+    let parsed = Url::parse(&url).map_err(|e| format!("Invalid URL: {}", e))?;
+
+    let _webview = tauri::webview::WebviewWindowBuilder::new(
+        &app,
+        "google-oauth",
+        tauri::WebviewUrl::External(parsed),
+    )
+    .title("Sign in with Google")
+    .inner_size(600.0, 700.0)
+    .resizable(true)
+    .on_navigation(move |nav_url| {
+        let nav_str = nav_url.to_string();
+        // Capture both PKCE (?code=) and implicit/hybrid (#access_token=) redirects
+        if nav_str.contains("?code=") || nav_str.contains("&code=") || nav_str.contains("#access_token=") || nav_str.contains("#error=") {
+            let _ = window.emit("oauth_redirect", nav_str);
+            false // Block navigation — window will be closed from frontend
+        } else {
+            true
+        }
+    })
+    .build()
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+/// Close the OAuth webview window (used for cleanup/timeout).
+#[tauri::command]
+fn close_oauth_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("google-oauth") {
+        w.close().map_err(|e| e.to_string())
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -93,7 +81,8 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
         start_oauth_server,
         cancel_oauth_server,
-        start_fixed_oauth_server
+        open_oauth_window,
+        close_oauth_window
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

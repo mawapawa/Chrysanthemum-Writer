@@ -1,11 +1,3 @@
-/**
- * ProjectService — thin facade between React and ProjectRepository.
- *
- * React components should never import supabaseProjectRepository directly.
- * This service is the only allowed caller of the repository.
- * Swap implementations here when the backend changes.
- */
-
 import type { VNProject } from "../types";
 import type { ProjectRepository, ProjectSummary, CreateProjectInput } from "./projectRepository";
 import { SupabaseProjectRepository } from "./supabaseProjectRepository";
@@ -29,4 +21,15 @@ export async function listProjects(): Promise<ProjectSummary[]> {
 
 export async function getProject(projectId: string): Promise<VNProject> {
   return getRepository().getProject(projectId);
+}
+
+export async function saveProject(project: VNProject, ownerId?: string): Promise<void> {
+  return getRepository().saveProject(project, ownerId);
+}
+
+export function subscribeToProject(
+  projectId: string,
+  onUpdate: (project: VNProject) => void,
+): () => void {
+  return getRepository().subscribeToProject(projectId, onUpdate);
 }

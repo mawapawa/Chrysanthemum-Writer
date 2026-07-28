@@ -450,14 +450,17 @@ async function signInWebSupabase(): Promise<AuthUser> {
 async function signInTauriSupabase(): Promise<AuthUser> {
   log("signInTauriSupabase()");
   const { listen } = await import("@tauri-apps/api/event");
-  const { openUrl } = await import("@tauri-apps/plugin-opener");
 
-  const port = await invoke<number>("start_fixed_oauth_server");
-  const redirectUri = `http://127.0.0.1:${port}/callback`;
-
+  // Use PKCE flow (skipBrowserRedirect) so the main window doesn't navigate.
+  // The redirect URL is caught by the WebviewWindow's onNavigation in Rust.
   const { data, error } = await supabase!.auth.signInWithOAuth({
     provider: "google",
-    options: { skipBrowserRedirect: true, redirectTo: redirectUri, scopes: "openid email profile" },
+    options: {
+      skipBrowserRedirect: true,
+      redirectTo: "http://127.0.0.1:54321/callback",
+      scopes: "openid email profile",
+      queryParams: { prompt: "select_account" },
+    },
   });
   if (error || !data?.url) throw new Error(error?.message ?? "Supabase OAuth returned no URL");
 
@@ -468,7 +471,7 @@ async function signInTauriSupabase(): Promise<AuthUser> {
 
     const cleanup = async () => {
       unlisten?.();
-      try { await invoke("cancel_oauth_server", { port }); } catch {}
+      try { await invoke("close_oauth_window"); } catch {}
     };
 
     const timeout = setTimeout(async () => {
@@ -480,15 +483,34 @@ async function signInTauriSupabase(): Promise<AuthUser> {
       if (settled) return;
       clearTimeout(timeout);
       try {
-        const url = new URL(event.payload);
-        const code = url.searchParams.get("code");
-        if (!code) { settled = true; await cleanup(); reject(new Error("No auth code")); return; }
-        log("signInTauriSupabase() — exchanging code for Supabase session");
-        await supabase!.auth.exchangeCodeForSession(code);
+        const redirectUrl = new URL(event.payload);
+        const authCode = redirectUrl.searchParams.get("code");
+        const hashParams = new URLSearchParams(redirectUrl.hash.replace(/^#/, ""));
+        const accessToken = hashParams.get("access_token");
+
+        if (authCode) {
+          // PKCE flow: exchange the code for a session
+          log("signInTauriSupabase() — exchanging code for Supabase session");
+          await supabase!.auth.exchangeCodeForSession(authCode);
+        } else if (accessToken) {
+          // Implicit/hybrid flow: set session from hash fragment tokens
+          const refreshToken = hashParams.get("refresh_token");
+          log("signInTauriSupabase() — setting session from hash fragment");
+          await supabase!.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken ?? "",
+          });
+        } else {
+          const errorDesc = hashParams.get("error_description") ?? hashParams.get("error") ?? redirectUrl.searchParams.get("error") ?? "Unknown error";
+          settled = true; await cleanup(); reject(new Error(errorDesc));
+          return;
+        }
+
         const { data: { user } } = await supabase!.auth.getUser();
-        if (!user) throw new Error("No Supabase user after exchange");
+        if (!user) throw new Error("No Supabase user after sign in");
         const authUser = supabaseUserToAuthUser(user)!;
         notifyListeners(authUser);
+
         try {
           const meta = user.user_metadata ?? {};
           const { error: upsertErr } = await supabase!.from("profiles").upsert(
@@ -498,16 +520,22 @@ async function signInTauriSupabase(): Promise<AuthUser> {
           if (upsertErr) log("signInTauriSupabase() — profile upsert failed:", upsertErr.message);
           else log("signInTauriSupabase() — profile upserted");
         } catch {}
+
         settled = true; await cleanup(); resolve(authUser);
       } catch (err) {
         settled = true; await cleanup(); reject(err);
       }
     }).then((fn) => {
       unlisten = fn;
-      log("signInTauriSupabase() — COPY THIS URL INTO YOUR BROWSER:", data.url);
-      console.log("=== OAUTH URL ===");
-      console.log(data.url);
-      console.log("=== COPY AND OPEN IN BROWSER ===");
+      // Only open the window after the listener is confirmed registered
+      log("signInTauriSupabase() — opening webview:", data.url);
+      invoke("open_oauth_window", { url: data.url }).catch((err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          reject(new Error("Failed to open OAuth window: " + String(err)));
+        }
+      });
     }).catch((err: unknown) => {
       settled = true; clearTimeout(timeout); reject(new Error("Failed to register listener: " + String(err)));
     });
