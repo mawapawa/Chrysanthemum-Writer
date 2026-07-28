@@ -6,16 +6,15 @@ import TagInput from "./TagInput";
 import { textColorForHex } from "../utils/color";
 import { useConfirmDelete } from "../hooks/useConfirmDelete";
 import { EmptyState } from "./EmptyState";
+import { useProject } from "../hooks/useProject";
 
-interface EntitiesManagerProps {
-  project: VNProject;
-  onUpdateProject: (project: VNProject) => void;
-}
+interface EntitiesManagerProps {}
 
 const ENTITY_PALETTE_COLORS = ["#f43f5e", "#3b82f6", "#10b981", "#a855f7", "#f59e0b", "#ea580c", "#ec4899", "#64748b"];
 const DEFAULT_EXPRESSIONS = ["Neutral", "Smile", "Surprise", "Serious", "Sad", "Angry"];
 
-export default function EntitiesManager({ project, onUpdateProject }: EntitiesManagerProps) {
+export default function EntitiesManager(props: EntitiesManagerProps) {
+  const { project, updateProject } = useProject();
   const allEntityTags = [...new Set(project.entities.flatMap(e => e.tags))];
   const [editingEntity, setEditingEntity] = useState<VNEntity | null>(null);
   const [name, setName] = useState("");
@@ -112,7 +111,7 @@ export default function EntitiesManager({ project, onUpdateProject }: EntitiesMa
             }
           : ent
       );
-      onUpdateProject({ ...project, entities: updated, lastModified: Date.now() });
+      updateProject({ ...project, entities: updated, lastModified: Date.now() });
       resetForm();
       return;
     }
@@ -137,7 +136,7 @@ export default function EntitiesManager({ project, onUpdateProject }: EntitiesMa
       expressions: formExpressions.length > 0 ? formExpressions : undefined,
     };
 
-    onUpdateProject({
+    updateProject({
       ...project,
       entities: [...project.entities, newEntity],
       lastModified: Date.now(),
@@ -147,7 +146,7 @@ export default function EntitiesManager({ project, onUpdateProject }: EntitiesMa
 
   const handleDeleteEntity = (id: string) => {
     if (!requestDelete(id)) return;
-    onUpdateProject({ ...project, entities: project.entities.filter(ent => ent.id !== id), lastModified: Date.now() });
+    updateProject({ ...project, entities: project.entities.filter(ent => ent.id !== id), lastModified: Date.now() });
   };
 
   const addTracker = () => {

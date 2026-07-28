@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { VNProject } from "../types";
+import { useProject } from "../hooks/useProject";
 
 interface SearchResult {
   type: "node" | "entity" | "item" | "flag" | "tracker";
@@ -9,7 +10,6 @@ interface SearchResult {
 }
 
 interface SearchPaletteProps {
-  project: VNProject;
   onSelectNode: (nodeId: string) => void;
   onSwitchTab: (tab: string) => void;
   onClose: () => void;
@@ -23,7 +23,8 @@ const CATEGORIES: Record<string, { icon: string; tab: string; label: string }> =
   tracker: { icon: "📊", tab: "storyboard", label: "Tracker" },
 };
 
-export default function SearchPalette({ project, onSelectNode, onSwitchTab, onClose }: SearchPaletteProps) {
+export default function SearchPalette({ onSelectNode, onSwitchTab, onClose }: SearchPaletteProps) {
+  const { project } = useProject();
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);

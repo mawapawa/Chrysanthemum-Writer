@@ -1,9 +1,9 @@
 import { VNProject } from "../types";
 import { BarChart3, FileText, GitFork, AlertTriangle } from "lucide-react";
 import { ManagerLayout } from "./ManagerLayout";
+import { useProject } from "../hooks/useProject";
 
 interface DashboardProps {
-  project: VNProject;
   onGoToNode: (nodeId: string) => void;
 }
 
@@ -14,7 +14,8 @@ interface TodoItem {
   type: "TODO" | "FIXME";
 }
 
-export default function Dashboard({ project, onGoToNode }: DashboardProps) {
+export default function Dashboard({ onGoToNode }: DashboardProps) {
+  const { project } = useProject();
   const nodes = Object.values(project.nodes);
   let totalWords = 0;
   let dialogueWords = 0;

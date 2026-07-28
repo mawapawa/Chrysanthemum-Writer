@@ -4,12 +4,12 @@ import { Mark } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { VNProject, SceneBlock } from "../types";
+import { useProject } from "../hooks/useProject";
 import { InlineCommandNode, commandColor } from "../extensions/InlineCommand";
 import { handleSlashCommand } from "../utils/inlineCommandUtils";
 import ContextMenu from "./ContextMenu";
 
 interface BlockEditorProps {
-  project: VNProject;
   blocks: SceneBlock[];
   onChange: (blocks: SceneBlock[]) => void;
   onCreateNodeWithTitle?: (title: string) => string;
@@ -159,7 +159,8 @@ const TextColorMark = Mark.create({
   },
 });
 
-export default function BlockEditor({ project, blocks, onChange, onCreateNodeWithTitle, onCreateInventoryItem, onCreateEntity }: BlockEditorProps) {
+export default function BlockEditor({ blocks, onChange, onCreateNodeWithTitle, onCreateInventoryItem, onCreateEntity }: BlockEditorProps) {
+  const { project } = useProject();
   const htmlContent = useMemo(() => blocksToHTML(blocks, project), [blocks, project]);
   const [menuState, setMenuState] = useState<{ x: number; y: number; selectedText: string } | null>(null);
   const editorChangeRef = useRef(false);

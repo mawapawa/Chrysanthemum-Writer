@@ -290,9 +290,6 @@ export interface VNProject {
   inventory: VNItem[];
   lastModified: number;
   schemaVersion: number;
-  driveFileId?: string;
-  driveFolderId?: string;
-  driveSyncVersion?: number;
   lastModifiedBy?: { id: string; name: string };
   locks?: NodeLock[];
   calendar?: CalendarPeriod[];

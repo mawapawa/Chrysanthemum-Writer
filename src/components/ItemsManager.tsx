@@ -6,13 +6,12 @@ import TagInput from "./TagInput";
 import { useConfirmDelete } from "../hooks/useConfirmDelete";
 import { ManagerLayout } from "./ManagerLayout";
 import { EmptyState } from "./EmptyState";
+import { useProject } from "../hooks/useProject";
 
-interface ItemsManagerProps {
-  project: VNProject;
-  onUpdateProject: (project: VNProject) => void;
-}
+interface ItemsManagerProps {}
 
-export default function ItemsManager({ project, onUpdateProject }: ItemsManagerProps) {
+export default function ItemsManager(props: ItemsManagerProps) {
+  const { project, updateProject } = useProject();
   const allItemTags = [...new Set(project.inventory.flatMap(i => i.tags))];
   const [editingItem, setEditingItem] = useState<VNItem | null>(null);
   const [itemName, setItemName] = useState("");
@@ -52,17 +51,17 @@ export default function ItemsManager({ project, onUpdateProject }: ItemsManagerP
       const updated = project.inventory.map(i =>
         i.id === editingItem.id ? { ...i, name: cleanName, description: description.trim() || undefined, tags: [...formTags], statModifiers: Object.keys(formStatModifiers).length > 0 ? { ...formStatModifiers } : undefined } : i
       );
-      onUpdateProject({ ...project, inventory: updated, lastModified: Date.now() });
+      updateProject({ ...project, inventory: updated, lastModified: Date.now() });
     } else {
       const newItem: VNItem = { id: crypto.randomUUID(), displayId: generateDisplayId("ITM"), name: cleanName, description: description.trim() || undefined, tags: [...formTags], statModifiers: Object.keys(formStatModifiers).length > 0 ? { ...formStatModifiers } : undefined };
-      onUpdateProject({ ...project, inventory: [...project.inventory, newItem], lastModified: Date.now() });
+      updateProject({ ...project, inventory: [...project.inventory, newItem], lastModified: Date.now() });
     }
     resetForm();
   };
 
   const handleDelete = (id: string) => {
     if (!requestDelete(id)) return;
-    onUpdateProject({ ...project, inventory: project.inventory.filter((i) => i.id !== id), lastModified: Date.now() });
+    updateProject({ ...project, inventory: project.inventory.filter((i) => i.id !== id), lastModified: Date.now() });
   };
 
   return (

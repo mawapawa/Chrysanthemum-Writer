@@ -1,6 +1,7 @@
 import React from "react";
 import type { VNProject, UIRuntimeContext, ElementEvents, BindingContext } from "../types";
 import { renderV2 } from "./pipelineV2";
+import { useProject } from "../hooks/useProject";
 
 /**
  * Render a game UI screen from project.uiLayouts.
@@ -35,12 +36,12 @@ export function renderGameUI(
 /**
  * React component wrapper around renderGameUI.
  */
-export function GameUIRenderer({ screen, project, ctx, fallback }: {
+export function GameUIRenderer({ screen, ctx, fallback }: {
   screen: string;
-  project: VNProject;
   ctx: UIRuntimeContext;
   fallback?: React.ReactNode;
 }): React.ReactNode {
+  const { project } = useProject();
   const nodes = renderGameUI(screen, project, ctx);
   if (nodes && nodes.length > 0) {
     const hasNextLine = ctx.hasDialogue && ctx.lineIdx < ctx.totalLines - 1;

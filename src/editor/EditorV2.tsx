@@ -4,12 +4,11 @@ import { createElementStore, ElementStore, createEmptyLayouts } from "./elementS
 import { renderV2 } from "../widgets/pipelineV2";
 import { primitiveRegistry, createRootContainer } from "../factories/primitiveRegistry";
 import { runtimeWidgetRegistry } from "../factories/runtimeWidgetRegistry";
+import { useProject } from "../hooks/useProject";
 
 // ─── Props ──────────────────────────────────────────────────────
 
 interface EditorV2Props {
-  project: VNProject;
-  onUpdateProject?: (project: VNProject) => void;
   onBack?: () => void;
 }
 
@@ -721,10 +720,10 @@ function InspectField({ label, children }: { label: string; children: React.Reac
   );
 }
 
-function InspectorV2({ store, assets, project, onUpdateProject, screenNames }: {
-  store: ElementStore; assets?: ProjectAsset[]; project?: VNProject; onUpdateProject?: (p: VNProject) => void;
-  screenNames?: string[];
+function InspectorV2({ store, assets }: {
+  store: ElementStore; assets?: ProjectAsset[];
 }) {
+  const { project, updateProject } = useProject();
   const sel = store.selectedId ? store.getById(store.selectedId) : null;
   const [, force] = useState(0);
   const flush = () => force(n => n + 1);
@@ -737,11 +736,11 @@ function InspectorV2({ store, assets, project, onUpdateProject, screenNames }: {
 
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !project || !onUpdateProject) return;
+    if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       const id = `asset_${Date.now()}`;
-      onUpdateProject({ ...project, assets: [...(project.assets ?? []), { id, name: file.name, type: "image" as const, source: reader.result as string }], lastModified: Date.now() });
+      updateProject({ ...project, assets: [...(project.assets ?? []), { id, name: file.name, type: "image" as const, source: reader.result as string }], lastModified: Date.now() });
     };
     reader.readAsDataURL(file);
     e.target.value = "";
@@ -813,7 +812,7 @@ function InspectorV2({ store, assets, project, onUpdateProject, screenNames }: {
                 <option value="rollback">Rollback</option>
                 <option value="quit">Quit</option>
                 <option value="close_overlay">Close Overlay</option>
-                {screenNames?.filter(s => s !== "dialogue").map(s => (
+                {Object.keys(project.uiLayouts?.screens ?? {}).filter(s => s !== "dialogue").map(s => (
                   <option key={s} value={`open_hud:${s}`}>Open HUD: {s}</option>
                 ))}
               </select>
@@ -885,8 +884,7 @@ function InspectorV2({ store, assets, project, onUpdateProject, screenNames }: {
       </InspectSection>
 
       {/* Assets */}
-      {project && onUpdateProject && (
-        <InspectSection title="Project Assets">
+      <InspectSection title="Project Assets">
           <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 6 }}>
             {(assets ?? []).map(a => <span key={a.id} style={{ fontSize: 9, padding: "2px 6px", background: "#1e293b", borderRadius: 4, color: "#94a3b8" }}>{a.name}</span>)}
           </div>
@@ -895,14 +893,14 @@ function InspectorV2({ store, assets, project, onUpdateProject, screenNames }: {
             <input type="file" accept="image/*" onChange={handleUpload} style={{ display: "none" }} />
           </label>
         </InspectSection>
-      )}
     </div>
   );
 }
 
 // ─── EditorV2 Main ───────────────────────────────────────────────
 
-export function EditorV2({ project, onUpdateProject, onBack }: EditorV2Props) {
+export function EditorV2({ onBack }: EditorV2Props) {
+  const { project, updateProject } = useProject();
   const RESOLUTIONS = [
     { label: "800×600 (SVGA)", w: 800, h: 600 },
     { label: "1024×768 (XGA)", w: 1024, h: 768 },
@@ -923,6 +921,15 @@ export function EditorV2({ project, onUpdateProject, onBack }: EditorV2Props) {
   const [editorLayers, setEditorLayers] = useState<UILayer[]>(
     () => layouts.layers ?? [{ id: "default", name: "Default", visible: true, locked: false, order: 0 }]
   );
+  const cancelSyncRef = useRef<(() => void) | null>(null);
+
+  // Refs to avoid stale closures in the mutation-driven sync callback
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const layoutsRef = useRef(layouts);
+  layoutsRef.current = layouts;
+  const editorLayersRef = useRef(editorLayers);
+  editorLayersRef.current = editorLayers;
 
   // Sync local layers when project changes (e.g. on mount / screen switch)
   useEffect(() => {
@@ -930,13 +937,13 @@ export function EditorV2({ project, onUpdateProject, onBack }: EditorV2Props) {
   }, [layouts.layers]);
 
   const persistLayers = useCallback((layers: UILayer[]) => {
-    onUpdateProject?.({ ...project, uiLayouts: { ...layouts, layers }, lastModified: Date.now() });
-  }, [project, layouts, onUpdateProject]);
+    updateProject({ ...project, uiLayouts: { ...layouts, layers }, lastModified: Date.now() });
+  }, [project, layouts, updateProject]);
 
   const saveLayouts = useCallback((screens: Record<string, UIElementV2[]>, screen?: string) => {
     const next: UILayoutCollection = { screens, activeScreen: screen ?? activeScreen, layers: editorLayers };
-    onUpdateProject?.({ ...project, uiLayouts: next, lastModified: Date.now() });
-  }, [project, activeScreen, onUpdateProject, editorLayers]);
+    updateProject({ ...project, uiLayouts: next, lastModified: Date.now() });
+  }, [project, activeScreen, updateProject, editorLayers]);
 
   const hiddenLayerIds = new Set(editorLayers.filter(l => !l.visible).map(l => l.id));
 
@@ -947,7 +954,6 @@ export function EditorV2({ project, onUpdateProject, onBack }: EditorV2Props) {
       const root = s.elements.find(e => !e.parentId && e.type === "container");
       return root?.id;
     }
-    // Any container-type or runtime widget can accept children
     if (sel.type === "container" || runtimeWidgetRegistry[sel.type]) return sel.id;
     if (sel.parentId) {
       const parent = s.getById(sel.parentId);
@@ -956,24 +962,48 @@ export function EditorV2({ project, onUpdateProject, onBack }: EditorV2Props) {
     return undefined;
   }, []);
 
+  // Schedule a deferred sync from the store to the project.
+  // Cancels any previously scheduled sync to batch rapid mutations.
+  const scheduleSync = useCallback((s: ElementStore) => {
+    cancelSyncRef.current?.();
+    const timer = setTimeout(() => {
+      cancelSyncRef.current = null;
+      const p = projectRef.current;
+      const l = layoutsRef.current;
+      const el = editorLayersRef.current;
+      const screens = { ...l.screens, [activeScreen]: s.elements };
+      updateProject({ ...p, uiLayouts: { screens, activeScreen, layers: el }, lastModified: Date.now() });
+    }, 0);
+    cancelSyncRef.current = () => clearTimeout(timer);
+  }, [activeScreen, updateProject]);
+
   // Initialize store from project data — auto-create root container on empty screens
   useEffect(() => {
-    const s = createElementStore(elements, () => setStoreVersion(n => n + 1));
+    const s = createElementStore(elements, () => {
+      setStoreVersion(n => n + 1);
+      scheduleSync(s);
+    });
     if (s.elements.length === 0) {
       s.add(createRootContainer(canvasRes.w, canvasRes.h));
-      s.select(null); // root is infrastructure, don't leave it selected
+      s.select(null);
     }
-    // Sync store -> project without causing re-render loop
+    // Safety net: periodic sync in case a scheduleSync was missed
     const unsub = setInterval(() => {
       const current = s.elements;
-      const stored = layouts.screens[activeScreen] ?? [];
+      const stored = layoutsRef.current.screens[activeScreen] ?? [];
       if (JSON.stringify(current) !== JSON.stringify(stored)) {
-        const screens = { ...layouts.screens, [activeScreen]: current };
-        onUpdateProject?.({ ...project, uiLayouts: { screens, activeScreen, layers: editorLayers }, lastModified: Date.now() });
+        const p = projectRef.current;
+        const l = layoutsRef.current;
+        const el = editorLayersRef.current;
+        const screens = { ...l.screens, [activeScreen]: current };
+        updateProject({ ...p, uiLayouts: { screens, activeScreen, layers: el }, lastModified: Date.now() });
       }
-    }, 600); // slower sync, only for persistence
+    }, 5000);
     setStore(s);
-    return () => { clearInterval(unsub); };
+    return () => {
+      clearInterval(unsub);
+      cancelSyncRef.current?.();
+    };
   }, [activeScreen]);
 
   // Sync root container dimensions with canvas resolution
@@ -1030,7 +1060,7 @@ export function EditorV2({ project, onUpdateProject, onBack }: EditorV2Props) {
           const name = prompt("Screen name:")?.trim().toLowerCase().replace(/\s+/g, "_");
           if (name && !layouts.screens[name]) {
             const screens = { ...layouts.screens, [name]: [] };
-            onUpdateProject?.({ ...project, uiLayouts: { screens, activeScreen }, lastModified: Date.now() });
+            updateProject({ ...project, uiLayouts: { screens, activeScreen }, lastModified: Date.now() });
             setActiveScreen(name);
           }
         }}
@@ -1048,7 +1078,7 @@ export function EditorV2({ project, onUpdateProject, onBack }: EditorV2Props) {
                 if (n && n !== screenMenu.name && !layouts.screens[n]) {
                   const screens = { ...layouts.screens, [n]: layouts.screens[screenMenu.name] };
                   delete screens[screenMenu.name];
-                  onUpdateProject?.({ ...project, uiLayouts: { screens, activeScreen: activeScreen === screenMenu.name ? n : activeScreen }, lastModified: Date.now() });
+                  updateProject({ ...project, uiLayouts: { screens, activeScreen: activeScreen === screenMenu.name ? n : activeScreen }, lastModified: Date.now() });
                   if (activeScreen === screenMenu.name) setActiveScreen(n);
                 }
                 setScreenMenu(null);
@@ -1060,7 +1090,7 @@ export function EditorV2({ project, onUpdateProject, onBack }: EditorV2Props) {
                 if (n && !layouts.screens[n]) {
                   const elements = layouts.screens[screenMenu.name].map(e => ({ ...e, id: e.id + "_copy", parentId: e.parentId ? e.parentId + "_copy" : undefined }));
                   const screens = { ...layouts.screens, [n]: elements };
-                  onUpdateProject?.({ ...project, uiLayouts: { screens, activeScreen }, lastModified: Date.now() });
+                  updateProject({ ...project, uiLayouts: { screens, activeScreen }, lastModified: Date.now() });
                   setActiveScreen(n);
                 }
                 setScreenMenu(null);
@@ -1071,7 +1101,7 @@ export function EditorV2({ project, onUpdateProject, onBack }: EditorV2Props) {
                 if (confirm(`Delete "${screenMenu.name}"?`)) {
                   const screens = { ...layouts.screens };
                   delete screens[screenMenu.name];
-                  onUpdateProject?.({ ...project, uiLayouts: { screens, activeScreen: activeScreen === screenMenu.name ? "dialogue" : activeScreen }, lastModified: Date.now() });
+                  updateProject({ ...project, uiLayouts: { screens, activeScreen: activeScreen === screenMenu.name ? "dialogue" : activeScreen }, lastModified: Date.now() });
                   if (activeScreen === screenMenu.name) setActiveScreen("dialogue");
                 }
                 setScreenMenu(null);
@@ -1191,7 +1221,7 @@ export function EditorV2({ project, onUpdateProject, onBack }: EditorV2Props) {
         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <CanvasV2 store={store} assets={project.assets} activeLayer={activeLayer} canvasW={canvasRes.w} canvasH={canvasRes.h} storeVersion={storeVersion} hiddenLayerIds={hiddenLayerIds} layers={editorLayers} />
         </div>
-        <InspectorV2 store={store} assets={project.assets} project={project} onUpdateProject={onUpdateProject} screenNames={Object.keys(layouts.screens)} />
+        <InspectorV2 store={store} assets={project.assets} />
       </div>
     </div>
   );

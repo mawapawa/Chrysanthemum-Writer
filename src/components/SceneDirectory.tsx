@@ -2,6 +2,7 @@ import React, { useState, useCallback, useMemo } from "react";
 import { VNProject, StoryNode, VNScene } from "../types";
 import { generateDisplayId } from "../utils/displayIds";
 import { useConfirmDelete } from "../hooks/useConfirmDelete";
+import { useProject } from "../hooks/useProject";
 import { 
   Folder, FolderPlus, ChevronRight, ChevronDown, Edit2, Trash2, 
   Plus, Search, Eye, EyeOff, CornerDownRight, Move, HelpCircle, FolderOpen
@@ -16,8 +17,6 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 
 interface SceneDirectoryProps {
-  project: VNProject;
-  onUpdateProject: (project: VNProject | ((prev: VNProject) => VNProject)) => void;
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string | null) => void;
   hiddenFolderIds: string[];
@@ -62,9 +61,10 @@ function SortableNodeItem({ nodeId, isEditMode, children }: { nodeId: string; is
 }
 
 export default function SceneDirectory({
-  project, onUpdateProject, selectedNodeId, onSelectNode,
+  selectedNodeId, onSelectNode,
   hiddenFolderIds, onToggleFolderVisibility, onTriggerCenterNode, onExportFolder,
 }: SceneDirectoryProps) {
+  const { project, updateProject } = useProject();
   const [searchQuery, setSearchQuery] = useState("");
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
   const [isEditMode, setIsEditMode] = useState(false);
@@ -126,7 +126,7 @@ export default function SceneDirectory({
       order: (sceneChildren[newFolderParentId || "__root__"] || []).length,
       parentId: newFolderParentId,
     };
-    onUpdateProject({
+    updateProject({
       ...project,
       scenes: [...scenes, newScene],
       lastModified: Date.now(),
@@ -153,7 +153,7 @@ export default function SceneDirectory({
       position: { x: 200 + Math.random() * 50, y: 250 + Math.random() * 50 },
       isEnding: false, nodeType: "story", sceneId, order: folderNodes.length,
     };
-    onUpdateProject({ ...project, nodes: { ...project.nodes, [newId]: newNode }, lastModified: Date.now() });
+    updateProject({ ...project, nodes: { ...project.nodes, [newId]: newNode }, lastModified: Date.now() });
     onSelectNode(newId);
     onTriggerCenterNode(newId);
   };
@@ -166,7 +166,7 @@ export default function SceneDirectory({
 
   const handleSaveRename = (sceneId: string) => {
     if (!renameValue.trim()) return;
-    onUpdateProject({
+    updateProject({
       ...project,
       scenes: scenes.map(s => s.id === sceneId ? { ...s, name: renameValue.trim() } : s),
       lastModified: Date.now(),
@@ -184,7 +184,7 @@ export default function SceneDirectory({
         updatedNodes[k] = { ...updatedNodes[k], sceneId: undefined };
       }
     });
-    onUpdateProject({
+    updateProject({
       ...project,
       scenes: scenes.filter(s => !allIds.includes(s.id)),
       nodes: updatedNodes,
@@ -193,7 +193,7 @@ export default function SceneDirectory({
   };
 
   const handleMoveNode = (nodeId: string, targetSceneId: string | undefined) => {
-    onUpdateProject({
+    updateProject({
       ...project,
       nodes: { ...project.nodes, [nodeId]: { ...project.nodes[nodeId], sceneId: targetSceneId } },
       lastModified: Date.now(),
@@ -205,7 +205,7 @@ export default function SceneDirectory({
     if (checkedIds.length === 0) { alert("No story nodes selected to move."); return; }
     const updatedNodes = { ...project.nodes };
     checkedIds.forEach(id => { if (updatedNodes[id]) updatedNodes[id] = { ...updatedNodes[id], sceneId: targetSceneId }; });
-    onUpdateProject({ ...project, nodes: updatedNodes, lastModified: Date.now() });
+    updateProject({ ...project, nodes: updatedNodes, lastModified: Date.now() });
     setSelectedNodeIds({}); setIsEditMode(false);
   };
 
@@ -221,7 +221,7 @@ export default function SceneDirectory({
       const remainingKeys = Object.keys(updatedNodes);
       newStartNodeId = remainingKeys[0] || "";
     }
-    onUpdateProject({ ...project, startNodeId: newStartNodeId, nodes: updatedNodes, lastModified: Date.now() });
+    updateProject({ ...project, startNodeId: newStartNodeId, nodes: updatedNodes, lastModified: Date.now() });
     if (selectedNodeId && checkedIds.includes(selectedNodeId)) onSelectNode(newStartNodeId || null);
     setSelectedNodeIds({}); setIsEditMode(false);
   };
@@ -287,7 +287,7 @@ export default function SceneDirectory({
           const reordered = arrayMove(siblings, oldIdx, newIdx);
           const updated = reordered.map((s, i) => ({ ...s, order: i }));
           const otherScenes = scenes.filter(s => (s.parentId || "__root__") !== activeParent);
-          onUpdateProject({ ...project, scenes: [...otherScenes, ...updated], lastModified: Date.now() });
+          updateProject({ ...project, scenes: [...otherScenes, ...updated], lastModified: Date.now() });
         }
       } else {
         // Different parent — reparent (nest into target's parent's level)
@@ -297,7 +297,7 @@ export default function SceneDirectory({
           const updated = scenes.map(s =>
             s.id === activeFolderId ? { ...s, parentId: targetParent, order: (sceneChildren[targetParent || "__root__"] || []).length } : s
           );
-          onUpdateProject({ ...project, scenes: updated, lastModified: Date.now() });
+          updateProject({ ...project, scenes: updated, lastModified: Date.now() });
         }
       }
       return;
@@ -313,7 +313,7 @@ export default function SceneDirectory({
       if (overStr.startsWith("folder-")) {
         const targetSceneId = overStr.replace("folder-", "");
         const folderNodes = filteredNodes.filter(n => n.sceneId === targetSceneId && n.id !== nodeId);
-        onUpdateProject({
+        updateProject({
           ...project,
           nodes: { ...project.nodes, [nodeId]: { ...node, sceneId: targetSceneId, order: folderNodes.length } },
           lastModified: Date.now(),
@@ -331,7 +331,7 @@ export default function SceneDirectory({
 
         if (folderId !== overFolderId) {
           const folderNodes = filteredNodes.filter(n => n.sceneId === overFolderId && n.id !== nodeId);
-          onUpdateProject({
+          updateProject({
             ...project,
             nodes: {
               ...project.nodes,
@@ -349,11 +349,11 @@ export default function SceneDirectory({
           const reorderedIds = arrayMove(folderNodeIds, oldIdx, newIdx);
           const updatedNodes = { ...project.nodes };
           reorderedIds.forEach((id, i) => { updatedNodes[id] = { ...updatedNodes[id], order: i }; });
-          onUpdateProject({ ...project, nodes: updatedNodes, lastModified: Date.now() });
+          updateProject({ ...project, nodes: updatedNodes, lastModified: Date.now() });
         }
       }
     }
-  }, [project, scenes, sceneChildren, filteredNodes, nodesByScene, onUpdateProject]);
+  }, [project, scenes, sceneChildren, filteredNodes, nodesByScene, updateProject]);
 
   // ─── Render helpers ────────────────────────────────────
   const renderNodeItem = (node: StoryNode) => {

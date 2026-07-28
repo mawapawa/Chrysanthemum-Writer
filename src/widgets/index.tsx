@@ -2,6 +2,7 @@ import React from "react";
 import { useDraggable } from "@dnd-kit/core";
 import { Square, LayoutGrid, Type, Image, Hash, BarChart3, MousePointerClick, ListChecks, List, UserCircle, Backpack, SeparatorHorizontal, Search, CopyPlus } from "lucide-react";
 import type { VNProject, VNItem, WidgetConfig, WidgetType } from "../types";
+import { useProject } from "../hooks/useProject";
 
 export interface WidgetRuntimeProps {
   dialogueText?: string;
@@ -18,7 +19,6 @@ export interface WidgetRuntimeProps {
 }
 
 interface WidgetProps {
-  project: VNProject;
   config: WidgetConfig;
   onSelectWidget?: (id: string) => void;
   runtime?: WidgetRuntimeProps;
@@ -122,7 +122,8 @@ function ChildResizeHandles({ widgetId }: { widgetId: string }) {
 }
 
 // ── Container ────────────────────────────────────────────────────
-const ContainerWidget = ({ project, config, onSelectWidget, runtime, selectedWidgetId }: WidgetProps) => {
+const ContainerWidget = ({ config, onSelectWidget, runtime, selectedWidgetId }: WidgetProps) => {
+  const { project } = useProject();
   const s = config.settings ?? {};
   const children = config.children ?? [];
   const direction = (s.direction as string) ?? "";
@@ -152,7 +153,7 @@ const ContainerWidget = ({ project, config, onSelectWidget, runtime, selectedWid
               minHeight: child.h ? `${child.h}px` : undefined,
             }}>
             {!runtime && <ChildDragBar childId={child.id} />}
-            <WidgetRenderer project={project} config={child} onSelectWidget={onSelectWidget} runtime={runtime} selectedWidgetId={selectedWidgetId} />
+            <WidgetRenderer config={child} onSelectWidget={onSelectWidget} runtime={runtime} selectedWidgetId={selectedWidgetId} />
             {selectedWidgetId === child.id && <ChildResizeHandles widgetId={child.id} />}
           </div>
         ))
@@ -169,7 +170,7 @@ const ContainerWidget = ({ project, config, onSelectWidget, runtime, selectedWid
             className={`group ${selectedWidgetId === child.id ? "ring-1 ring-indigo-400" : ""}`}
             onClick={(e) => { e.stopPropagation(); onSelectWidget?.(child.id); }}>
             {!runtime && <ChildDragBar childId={child.id} />}
-            <WidgetRenderer project={project} config={child} onSelectWidget={onSelectWidget} runtime={runtime} selectedWidgetId={selectedWidgetId} />
+            <WidgetRenderer config={child} onSelectWidget={onSelectWidget} runtime={runtime} selectedWidgetId={selectedWidgetId} />
             {selectedWidgetId === child.id && <ChildResizeHandles widgetId={child.id} />}
           </div>
         ))
@@ -256,7 +257,8 @@ const ImageWidget = ({ config, runtime }: WidgetProps) => {
 };
 
 // ── Stat Text ────────────────────────────────────────────────────
-const StatTextWidget = ({ project, config, runtime }: WidgetProps) => {
+const StatTextWidget = ({ config, runtime }: WidgetProps) => {
+  const { project } = useProject();
   const s = config.settings ?? {};
   const stat = resolveStat(project, s.statSource as string, runtime?.runtimeValues);
   return (
@@ -274,7 +276,8 @@ const StatTextWidget = ({ project, config, runtime }: WidgetProps) => {
 };
 
 // ── Stat Bar ─────────────────────────────────────────────────────
-const StatBarWidget = ({ project, config, runtime }: WidgetProps) => {
+const StatBarWidget = ({ config, runtime }: WidgetProps) => {
+  const { project } = useProject();
   const s = config.settings ?? {};
   const stat = resolveStat(project, s.statSource as string, runtime?.runtimeValues);
   const combined = { ...runtime?.runtimeValues, ...runtime?.repeaterItemProps };
@@ -375,7 +378,8 @@ const PortraitWidget = ({ config, runtime }: WidgetProps) => {
 };
 
 // ── Inventory ────────────────────────────────────────────────────
-const InventoryWidget = ({ project, config, runtime }: WidgetProps) => {
+const InventoryWidget = ({ config, runtime }: WidgetProps) => {
+  const { project } = useProject();
   const s = config.settings ?? {};
   const inv = runtime?.inventory ?? [];
   return (
@@ -413,7 +417,8 @@ const DividerWidget = ({ config }: WidgetProps) => {
 };
 
 // ── Border Box (9-Slice) ─────────────────────────────────────────
-const BorderBoxWidget = ({ project, config, onSelectWidget, runtime }: WidgetProps) => {
+const BorderBoxWidget = ({ config, onSelectWidget, runtime }: WidgetProps) => {
+  const { project } = useProject();
   const s = config.settings ?? {};
   const children = config.children ?? [];
   const hasImage = !!s.borderImage;
@@ -455,7 +460,7 @@ const BorderBoxWidget = ({ project, config, onSelectWidget, runtime }: WidgetPro
       ) : (
         children.map(child => (
           <div key={child.id} className="flex-1" onClick={(e) => { e.stopPropagation(); onSelectWidget?.(child.id); }}>
-            <WidgetRenderer project={project} config={child} onSelectWidget={onSelectWidget} runtime={runtime} />
+            <WidgetRenderer config={child} onSelectWidget={onSelectWidget} runtime={runtime} />
           </div>
         ))
       )}
@@ -497,7 +502,8 @@ function getRepeaterItemProps(item: any): Record<string, any> {
 }
 
 // ── Repeater ─────────────────────────────────────────────────────
-const RepeaterWidget = ({ project, config, onSelectWidget, runtime }: WidgetProps) => {
+const RepeaterWidget = ({ config, onSelectWidget, runtime }: WidgetProps) => {
+  const { project } = useProject();
   const s = config.settings ?? {};
   const source = (s.repeaterSource as string) ?? "";
   const children = config.children ?? [];
@@ -527,7 +533,7 @@ const RepeaterWidget = ({ project, config, onSelectWidget, runtime }: WidgetProp
           <div className="border-2 border-dashed border-indigo-500/30 rounded-lg p-2 bg-slate-900/40">
             {children.map(child => (
               <div key={child.id} onClick={(e) => { e.stopPropagation(); onSelectWidget?.(child.id); }}>
-                <WidgetRenderer project={project} config={child} onSelectWidget={onSelectWidget} />
+                <WidgetRenderer config={child} onSelectWidget={onSelectWidget} />
               </div>
             ))}
           </div>
@@ -558,7 +564,6 @@ const RepeaterWidget = ({ project, config, onSelectWidget, runtime }: WidgetProp
               {children.map(child => (
                 <div key={child.id}>
                   <WidgetRenderer
-                    project={project}
                     config={child}
                     onSelectWidget={onSelectWidget}
                     runtime={{ ...runtime, repeaterItemProps: itemProps }}
@@ -574,7 +579,8 @@ const RepeaterWidget = ({ project, config, onSelectWidget, runtime }: WidgetProp
 };
 
 // ── Inspector ────────────────────────────────────────────────────
-const InspectorWidget = ({ project, config, runtime }: WidgetProps) => {
+const InspectorWidget = ({ config, runtime }: WidgetProps) => {
+  const { project } = useProject();
   const s = config.settings ?? {};
   const itemId = runtime?.inspectedItemId ?? (s.trackedItemId as string) ?? "";
   if (!itemId) {
@@ -735,7 +741,7 @@ export const WidgetRenderer: React.FC<WidgetProps> = (props) => {
   const C = desc.component;
   return (
     <div style={widgetStyle} className="h-full min-h-0">
-      <C project={props.project} config={props.config} onSelectWidget={props.onSelectWidget} runtime={props.runtime} selectedWidgetId={props.selectedWidgetId} />
+      <C config={props.config} onSelectWidget={props.onSelectWidget} runtime={props.runtime} selectedWidgetId={props.selectedWidgetId} />
     </div>
   );
 };

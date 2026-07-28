@@ -8,12 +8,11 @@ import { VNProject, StoryNode, StoryChoice, SceneBlock } from "../types";
 import { generateDisplayId } from "../utils/displayIds";
 import { Plus, Trash2, Crosshair, ZoomIn, ZoomOut, Compass, Play, Flag, Star } from "lucide-react";
 import { useConfirmDelete } from "../hooks/useConfirmDelete";
+import { useProject } from "../hooks/useProject";
 import BlockEditor from "./BlockEditor";
 import { blocksToNode, nodeToBlocks } from "../utils/blockSerializer";
 
 interface FlowchartCanvasProps {
-  project: VNProject;
-  onUpdateProject: (project: VNProject | ((prev: VNProject) => VNProject)) => void;
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string | null) => void;
   onEnterPlaytest: (startId: string) => void;
@@ -26,8 +25,6 @@ interface FlowchartCanvasProps {
 }
 
 export default function FlowchartCanvas({
-  project,
-  onUpdateProject,
   selectedNodeId,
   onSelectNode,
   onEnterPlaytest,
@@ -38,6 +35,7 @@ export default function FlowchartCanvas({
   onAddLocation,
   onAddEncounter,
 }: FlowchartCanvasProps) {
+  const { project, updateProject } = useProject();
   // Canvas viewing transformations
   const [pan, setPan] = useState({ x: 100, y: 100 });
   const [zoom, setZoom] = useState(1);
@@ -103,7 +101,7 @@ export default function FlowchartCanvas({
     setEditorBlocks(newBlocks);
     const targetId = editingTargetRef.current;
     if (targetId) {
-      onUpdateProject((prev: VNProject) => {
+      updateProject((prev: VNProject) => {
         const node = prev.nodes[targetId];
         if (!node) return prev;
         const legacy = blocksToNode(newBlocks, node);
@@ -117,7 +115,7 @@ export default function FlowchartCanvas({
         };
       });
     }
-  }, [onUpdateProject]);
+  }, [updateProject]);
 
   const handleCreateInventoryItem = useCallback((itemName: string): void => {
     const newItem = {
@@ -126,12 +124,12 @@ export default function FlowchartCanvas({
       name: itemName,
       tags: [] as string[],
     };
-    onUpdateProject({
+    updateProject({
       ...project,
       inventory: [...project.inventory, newItem],
       lastModified: Date.now(),
     });
-  }, [project, onUpdateProject]);
+  }, [project, updateProject]);
 
   const handleCreateEntity = useCallback((entityName: string): void => {
     const newEntity = {
@@ -143,12 +141,12 @@ export default function FlowchartCanvas({
       ownedFlags: [],
       expressions: [] as string[],
     };
-    onUpdateProject({
+    updateProject({
       ...project,
       entities: [...project.entities, newEntity],
       lastModified: Date.now(),
     });
-  }, [project, onUpdateProject]);
+  }, [project, updateProject]);
 
   const handleCreateNodeWithTitle = useCallback((title: string): string => {
     const childId = crypto.randomUUID();
@@ -169,7 +167,7 @@ export default function FlowchartCanvas({
       isEnding: false,
       nodeType: "story",
     };
-    onUpdateProject((prev: VNProject) => ({
+    updateProject((prev: VNProject) => ({
       ...prev,
       nodes: { ...prev.nodes, [childId]: childNode },
       lastModified: Date.now(),
@@ -292,7 +290,7 @@ export default function FlowchartCanvas({
       sceneId: undefined,
     };
 
-    onUpdateProject({
+    updateProject({
       ...project,
       nodes: {
         ...project.nodes,
@@ -362,7 +360,7 @@ export default function FlowchartCanvas({
             updatedNodes[id] = { ...updatedNodes[id], position: pos };
           }
         }
-        onUpdateProject({ ...project, nodes: updatedNodes, lastModified: Date.now() });
+        updateProject({ ...project, nodes: updatedNodes, lastModified: Date.now() });
       }
     }
     dragDelta.current = { x: 0, y: 0 };
@@ -406,7 +404,7 @@ export default function FlowchartCanvas({
       newStartNodeId = remainingKeys[0] || "";
     }
 
-    onUpdateProject({
+    updateProject({
       ...project,
       startNodeId: newStartNodeId,
       nodes: updatedNodes,
@@ -420,7 +418,7 @@ export default function FlowchartCanvas({
 
   const handleSetStartNode = (nodeId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    onUpdateProject({
+    updateProject({
       ...project,
       startNodeId: nodeId,
       lastModified: Date.now(),
@@ -516,7 +514,7 @@ export default function FlowchartCanvas({
         updatedNodes[nodeId] = { ...updatedNodes[nodeId], position: { x: Math.round(pos.x), y: Math.round(pos.y) } };
       }
     }
-    onUpdateProject({
+    updateProject({
       ...project,
       nodes: updatedNodes,
       lastModified: Date.now(),
@@ -760,7 +758,7 @@ export default function FlowchartCanvas({
             const isEditing = editingNodeId === node.id;
             const isSelected = selectedNodeId === node.id;
             const isStart = project.startNodeId === node.id;
-            const updateNode = (patch: any) => onUpdateProject({ ...project, nodes: { ...project.nodes, [node.id]: { ...node, ...patch } }, lastModified: Date.now() });
+            const updateNode = (patch: any) => updateProject({ ...project, nodes: { ...project.nodes, [node.id]: { ...node, ...patch } }, lastModified: Date.now() });
 
             return (
               <div
@@ -801,7 +799,7 @@ export default function FlowchartCanvas({
                     <input
                       type="text"
                       value={node.title}
-                      onChange={(e) => onUpdateProject({ ...project, nodes: { ...project.nodes, [node.id]: { ...node, title: e.target.value } }, lastModified: Date.now() })}
+                      onChange={(e) => updateProject({ ...project, nodes: { ...project.nodes, [node.id]: { ...node, title: e.target.value } }, lastModified: Date.now() })}
                       onBlur={() => setEditingTitleNodeId(null)}
                       onKeyDown={(e) => { if (e.key === "Enter") setEditingTitleNodeId(null); if (e.key === "Escape") { setEditingTitleNodeId(null); if (isEditing) setEditingNodeId(null); } }}
                       className="bg-transparent text-xs font-semibold text-white/90 w-full focus:outline-none"
@@ -851,7 +849,7 @@ export default function FlowchartCanvas({
                   {isSelected ? (
                     <textarea
                       value={node.description}
-                      onChange={(e) => onUpdateProject({ ...project, nodes: { ...project.nodes, [node.id]: { ...node, description: e.target.value } }, lastModified: Date.now() })}
+                      onChange={(e) => updateProject({ ...project, nodes: { ...project.nodes, [node.id]: { ...node, description: e.target.value } }, lastModified: Date.now() })}
                       className="w-full bg-transparent text-[10px] text-slate-300 mb-2 leading-relaxed resize-none focus:outline-none border border-transparent focus:border-slate-600 rounded p-1"
                       rows={2} placeholder="Scene summary..."
                     />
@@ -907,7 +905,6 @@ export default function FlowchartCanvas({
                   {isEditing && (
                     <div className="border-t border-slate-700/50 mt-2 pt-2 space-y-2 flex-1 flex flex-col overflow-y-auto min-h-0">
                       <BlockEditor
-                        project={project}
                         blocks={editorBlocks}
                         onChange={handleEditorBlocksChange}
                         onCreateNodeWithTitle={handleCreateNodeWithTitle}
@@ -1041,7 +1038,7 @@ export default function FlowchartCanvas({
         <button
           onClick={() => {
             const nextDir = flowDirection === "horizontal" ? "vertical" : "horizontal";
-            onUpdateProject({
+            updateProject({
               ...project,
               flowDirection: nextDir,
               lastModified: Date.now(),

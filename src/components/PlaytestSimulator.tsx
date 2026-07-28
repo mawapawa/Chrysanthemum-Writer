@@ -22,12 +22,11 @@ import SaveLoadDialog from "./SaveLoadDialog";
 import type { SaveData } from "../types";
 import { GameUIRenderer } from "../widgets/renderGameUI";
 import { EditorV2 } from "../editor/EditorV2";
+import { useProject } from "../hooks/useProject";
 
 interface PlaytestSimulatorProps {
-  project: VNProject;
   startNodeId: string;
   onExit: () => void;
-  onUpdateProject?: (project: VNProject) => void;
 }
 
 function expandWiggleSpans(html: string): string {
@@ -53,11 +52,10 @@ function clampCanvas(v: number, max: number, min = 0): number {
 }
 
 export default function PlaytestSimulator({ 
-  project, 
   startNodeId, 
   onExit,
-  onUpdateProject,
 }: PlaytestSimulatorProps) {
+  const { project, updateProject } = useProject();
   // Current game node
   const [currentNodeId, setCurrentNodeId] = useState<string>(startNodeId);
   const [history, setHistory] = useState<Array<{ nodeId: string; variables: Record<string, any> }>>([]);
@@ -717,7 +715,7 @@ export default function PlaytestSimulator({
 
         {/* Travel Map */}
         {node.nodeType === "location" && (
-          <TravelMap project={project} currentNodeId={currentNodeId} onTravel={(id) => { setCurrentNodeId(id); setLineIdx(0); }} />
+          <TravelMap currentNodeId={currentNodeId} onTravel={(id) => { setCurrentNodeId(id); setLineIdx(0); }} />
         )}
 
         {/* Inspector Overlay */}
@@ -826,7 +824,7 @@ export default function PlaytestSimulator({
         {/* Narrative / Script stage visualization area */}
         <div className="flex-1 flex flex-col justify-start py-4 overflow-y-auto relative" id="vn-player-expressive-stage">
           {showUIEditor ? (
-            <EditorV2 project={project} onUpdateProject={onUpdateProject} onBack={() => setShowUIEditor(false)} />
+            <EditorV2 onBack={() => setShowUIEditor(false)} />
           ) : (
           // If ending node is active (sequential), show giant beautiful ending splashes
            showEndingNow ? (
@@ -1046,7 +1044,6 @@ export default function PlaytestSimulator({
                       {renderScreens.map(screen => (
                         <GameUIRenderer key={screen}
                           screen={screen}
-                          project={project}
                           ctx={{
                           currentNodeId,
                           interactionState: widgetChoices.length > 0 && showChoicesNow ? "choice" : "dialogue",
@@ -1151,7 +1148,6 @@ export default function PlaytestSimulator({
             {project.dashboardLayout?.length && !(project.uiLayouts?.screens?.dialogue?.length) && (
               <div className="w-full">
                 <WidgetPlaytestView
-                  project={project}
                   layout={project.dashboardLayout}
                   runtime={{
                     dialogueText: activeLine?.text,
@@ -1396,7 +1392,7 @@ export default function PlaytestSimulator({
                   <FreeformCanvas gridId="overlay-dots">
                     {overlay.layout.map(widget => (
                       <div key={widget.id} style={{ position: "absolute", left: widget.x, top: widget.y, width: widget.w, height: widget.h, overflow: "hidden" }}>
-                        <WidgetRenderer project={project} config={widget} runtime={{
+                        <WidgetRenderer config={widget} runtime={{
                     runtimeValues: v1Values,
                           inventory: playerInventory,
                     choices: widgetChoices,
@@ -1482,7 +1478,7 @@ export default function PlaytestSimulator({
           mappings={project.keyMappings ?? []}
           overlays={project.overlays ?? []}
           onUpdate={(mappings) => {
-            onUpdateProject?.({ ...project, keyMappings: mappings, lastModified: Date.now() });
+            updateProject?.({ ...project, keyMappings: mappings, lastModified: Date.now() });
           }}
           onClose={() => setShowKeymapper(false)}
         />
@@ -1617,7 +1613,8 @@ function InputDialog({ prompt, defaultValue, onSubmit, onClose }: {
   );
 }
 
-function WidgetEditor({ project, onUpdateProject }: { project: VNProject; onUpdateProject?: (project: VNProject) => void }) {
+function WidgetEditor(props: {}) {
+  const { project, updateProject } = useProject();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editMode, setEditMode] = useState<"hud" | "overlay-list" | "overlay-edit">("hud");
   const [editingOverlayId, setEditingOverlayId] = useState<string | null>(null);
@@ -1651,15 +1648,15 @@ function WidgetEditor({ project, onUpdateProject }: { project: VNProject; onUpda
   const editingOverlayIdRef = useRef(editingOverlayId);
   editingOverlayIdRef.current = editingOverlayId;
 
-  const updateProject = (patch: Partial<VNProject>) => {
-    onUpdateProject?.({ ...projectRef.current, ...patch, lastModified: Date.now() });
+  const updateProjectPartial = (patch: Partial<VNProject>) => {
+    updateProject({ ...projectRef.current, ...patch, lastModified: Date.now() });
   };
 
   const updateLayout = (widgets: WidgetConfig[]) => {
     if (editModeRef.current === "overlay-edit") {
-      updateProject({ overlays: overlaysRef.current.map((o: import("../types").OverlayDef) => o.id === editingOverlayIdRef.current ? { ...o, layout: widgets } : o) });
+      updateProjectPartial({ overlays: overlaysRef.current.map((o: import("../types").OverlayDef) => o.id === editingOverlayIdRef.current ? { ...o, layout: widgets } : o) });
     } else {
-      updateProject({ dashboardLayout: widgets });
+      updateProjectPartial({ dashboardLayout: widgets });
     }
   };
 
@@ -1808,7 +1805,7 @@ function WidgetEditor({ project, onUpdateProject }: { project: VNProject; onUpda
 
   const addOverlay = () => {
     const id = `overlay-${overlays.length}`;
-    updateProject({
+    updateProjectPartial({
       overlays: [...overlays, { id, name: `Overlay ${overlays.length + 1}`, layout: [], settings: { closeOnClickOutside: true, transition: "fade", backgroundColor: "#00000099" } }],
     });
     setEditingOverlayId(id);
@@ -1816,12 +1813,12 @@ function WidgetEditor({ project, onUpdateProject }: { project: VNProject; onUpda
   };
 
   const removeOverlay = (id: string) => {
-    updateProject({ overlays: overlays.filter(o => o.id !== id) });
+    updateProjectPartial({ overlays: overlays.filter(o => o.id !== id) });
     if (editingOverlayId === id) { setEditingOverlayId(null); setEditMode("overlay-list"); }
   };
 
   const updateOverlay = (id: string, patch: Partial<typeof overlays[0]>) => {
-    updateProject({ overlays: overlays.map(o => o.id === id ? { ...o, ...patch } : o) });
+    updateProjectPartial({ overlays: overlays.map(o => o.id === id ? { ...o, ...patch } : o) });
   };
 
   const AVAILABLE: WidgetType[] = ["container", "text", "image", "statText", "statBar", "button", "choiceList", "portrait", "inventory", "divider", "borderBox", "repeater", "inspector"];
@@ -1885,7 +1882,7 @@ function WidgetEditor({ project, onUpdateProject }: { project: VNProject; onUpda
           selectedWidget={selectedWidget} findWidget={findWidget}
           onUpdateWidget={updateWidget} onRemoveWidget={removeWidget}
           onAddWidget={addWidget} onDuplicateWidget={duplicateWidget}
-          project={project} sensors={sensors} onDragEnd={handleDragEnd} AVAILABLE={AVAILABLE} />
+          sensors={sensors} onDragEnd={handleDragEnd} AVAILABLE={AVAILABLE} />
       </div>
     );
   }
@@ -1906,7 +1903,7 @@ function WidgetEditor({ project, onUpdateProject }: { project: VNProject; onUpda
         selectedWidget={selectedWidget} findWidget={findWidget}
         onUpdateWidget={updateWidget} onRemoveWidget={removeWidget}
         onAddWidget={addWidget} onDuplicateWidget={duplicateWidget}
-        project={project} sensors={sensors} onDragEnd={handleDragEnd} AVAILABLE={AVAILABLE} />
+        sensors={sensors} onDragEnd={handleDragEnd} AVAILABLE={AVAILABLE} />
     </div>
   );
 }
@@ -1984,7 +1981,7 @@ function DroppableContainer({ containerId, children }: { containerId: string; ch
 // ── Shared Layout Editor ─────────────────────────────────────────
 function WidgetLayoutEditor({ layout, selectedId, setSelectedId, selectedWidget, findWidget,
   onUpdateWidget, onRemoveWidget, onAddWidget, onDuplicateWidget,
-  project, sensors, onDragEnd, AVAILABLE }: {
+  sensors, onDragEnd, AVAILABLE }: {
   layout: WidgetConfig[]; selectedId: string | null;
   setSelectedId: (id: string | null) => void;
   selectedWidget: WidgetConfig | null;
@@ -1993,9 +1990,10 @@ function WidgetLayoutEditor({ layout, selectedId, setSelectedId, selectedWidget,
   onRemoveWidget: (id: string) => void;
   onAddWidget: (type: WidgetType) => void;
   onDuplicateWidget: (widget: WidgetConfig) => void;
-  project: VNProject; sensors: any; onDragEnd: (event: DragEndEvent) => void;
+  sensors: any; onDragEnd: (event: DragEndEvent) => void;
   AVAILABLE: WidgetType[];
 }) {
+  const { project } = useProject();
   return (
     <div className="flex gap-4">
       <div className="flex-1 min-w-0">
@@ -2011,10 +2009,10 @@ function WidgetLayoutEditor({ layout, selectedId, setSelectedId, selectedWidget,
                 onUpdate={(patch) => onUpdateWidget(widget.id, patch)}>
                 {widget.type === "container" ? (
                   <DroppableContainer containerId={widget.id}>
-                    <WidgetRenderer project={project} config={widget} onSelectWidget={(id) => setSelectedId(id)} selectedWidgetId={selectedId ?? undefined} />
+                    <WidgetRenderer config={widget} onSelectWidget={(id) => setSelectedId(id)} selectedWidgetId={selectedId ?? undefined} />
                   </DroppableContainer>
                 ) : (
-                  <WidgetRenderer project={project} config={widget} onSelectWidget={(id) => setSelectedId(id)} />
+                  <WidgetRenderer config={widget} onSelectWidget={(id) => setSelectedId(id)} />
                 )}
               </DraggableWidget>
             ))}
@@ -2044,7 +2042,6 @@ function WidgetLayoutEditor({ layout, selectedId, setSelectedId, selectedWidget,
       {selectedWidget && (
         <WidgetSettingsPanel
           widget={selectedWidget}
-          project={project}
           onChange={(patch) => onUpdateWidget(selectedWidget.id, patch)}
           onRemoveChild={(childId) => {
             const w = findWidget(selectedWidget!.id, layout);
@@ -2057,8 +2054,7 @@ function WidgetLayoutEditor({ layout, selectedId, setSelectedId, selectedWidget,
 }
 
 // ── Widget Playtest View ─────────────────────────────────────────
-function WidgetPlaytestView({ project, layout, runtime, lineIdx, totalLines, hasDialogue, onNextLine, onPrevLine, showContinue, onContinue, choices, onSelectChoice, onOpenSave, onOpenLoad, onOpenOverlay, onCloseOverlay, onGoToNode, onUseItem, onEquipItem, onRollback, onQuit, onInspectItem, inspectedItemId }: {
-  project: VNProject;
+function WidgetPlaytestView({ layout, runtime, lineIdx, totalLines, hasDialogue, onNextLine, onPrevLine, showContinue, onContinue, choices, onSelectChoice, onOpenSave, onOpenLoad, onOpenOverlay, onCloseOverlay, onGoToNode, onUseItem, onEquipItem, onRollback, onQuit, onInspectItem, inspectedItemId }: {
   layout: WidgetConfig[];
   runtime: WidgetRuntimeProps;
   lineIdx?: number;
@@ -2082,6 +2078,7 @@ function WidgetPlaytestView({ project, layout, runtime, lineIdx, totalLines, has
   onInspectItem?: (itemId: string) => void;
   inspectedItemId?: string;
 }) {
+  const { project } = useProject();
   const handleButtonAction = (action: string) => {
     if (action === "next" && hasDialogue && onNextLine) onNextLine();
     else if (action === "continue" && showContinue && onContinue) onContinue();
@@ -2122,7 +2119,7 @@ function WidgetPlaytestView({ project, layout, runtime, lineIdx, totalLines, has
       <FreeformCanvas gridId="playtest-dots">
         {layout.map(widget => (
           <div key={widget.id} style={{ position: "absolute", left: widget.x, top: widget.y, width: widget.w, height: widget.h, overflow: "hidden" }}>
-            <WidgetRenderer project={project} config={widget} runtime={{ ...runtime, onButtonAction: handleButtonAction, inspectedItemId, onInspectItem }} />
+            <WidgetRenderer config={widget} runtime={{ ...runtime, onButtonAction: handleButtonAction, inspectedItemId, onInspectItem }} />
           </div>
         ))}
       </FreeformCanvas>
@@ -2197,12 +2194,12 @@ function DraggableWidget({ widget, selected, onSelect, onRemove, onDuplicate, on
 }
 
 // ── Widget Settings Panel ────────────────────────────────────────
-function WidgetSettingsPanel({ widget, project, onChange, onRemoveChild }: {
+function WidgetSettingsPanel({ widget, onChange, onRemoveChild }: {
   widget: WidgetConfig;
-  project: VNProject;
   onChange: (patch: Partial<WidgetConfig>) => void;
   onRemoveChild?: (childId: string) => void;
 }) {
+  const { project } = useProject();
   const s = widget.settings ?? {};
 
   const set = (key: string, value: any) => {

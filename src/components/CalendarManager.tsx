@@ -2,19 +2,18 @@ import { VNProject, CustomTimeConfig } from "../types";
 import { Clock } from "lucide-react";
 import { defaultTimeConfig, ticksPerDay, ticksToTime, timeToString, dateToTicks } from "../utils/timeEngine";
 import { ManagerLayout } from "./ManagerLayout";
+import { useProject } from "../hooks/useProject";
 
-interface CalendarManagerProps {
-  project: VNProject;
-  onUpdateProject: (project: VNProject) => void;
-}
+interface CalendarManagerProps {}
 
-export default function CalendarManager({ project, onUpdateProject }: CalendarManagerProps) {
+export default function CalendarManager(props: CalendarManagerProps) {
+  const { project, updateProject } = useProject();
   const config = project.customTimeConfig || defaultTimeConfig();
   const totalTicks = project.globalTimeTicks ?? 0;
   const timeContext = ticksToTime(totalTicks, config);
 
   const updateConfig = (cfg: CustomTimeConfig) => {
-    onUpdateProject({ ...project, customTimeConfig: cfg, lastModified: Date.now() });
+    updateProject({ ...project, customTimeConfig: cfg, lastModified: Date.now() });
   };
 
   const updateSegment = (i: number, field: { name?: string; ticks?: number }) => {
@@ -77,7 +76,7 @@ export default function CalendarManager({ project, onUpdateProject }: CalendarMa
                   const month = config.months.find(m => m.name === e.target.value);
                   const day = Math.min(1, month?.days || 31);
                   const ticks = dateToTicks(e.target.value, day, config);
-                  onUpdateProject({ ...project, globalTimeTicks: ticks, lastModified: Date.now() });
+                  updateProject({ ...project, globalTimeTicks: ticks, lastModified: Date.now() });
                 }} className="w-full bg-slate-950 border border-slate-700 text-xs text-slate-200 rounded p-1.5 mt-0.5">
                   {config.months.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
                 </select>
@@ -88,7 +87,7 @@ export default function CalendarManager({ project, onUpdateProject }: CalendarMa
                   onChange={e => {
                     const d = parseInt(e.target.value) || 1;
                     const ticks = dateToTicks(timeContext.month, d, config);
-                    onUpdateProject({ ...project, globalTimeTicks: ticks, lastModified: Date.now() });
+                    updateProject({ ...project, globalTimeTicks: ticks, lastModified: Date.now() });
                   }} className="w-full bg-slate-950 border border-slate-700 text-xs text-slate-200 rounded p-1.5 mt-0.5 text-center" />
               </div>
               <div>
@@ -99,7 +98,7 @@ export default function CalendarManager({ project, onUpdateProject }: CalendarMa
                     const tpd = ticksPerDay(config);
                     const yearDays = config.months.reduce((s: number, m: any) => s + m.days, 0);
                     const base = dateToTicks("January", 1, config);
-                    onUpdateProject({ ...project, globalTimeTicks: base + y * yearDays * tpd, lastModified: Date.now() });
+                    updateProject({ ...project, globalTimeTicks: base + y * yearDays * tpd, lastModified: Date.now() });
                   }} className="w-full bg-slate-950 border border-slate-700 text-xs text-slate-200 rounded p-1.5 mt-0.5 text-center" />
               </div>
             </div>

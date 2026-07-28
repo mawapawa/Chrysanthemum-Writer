@@ -1,13 +1,12 @@
-
-import { VNProject } from "../types";
+import { useProject } from "../hooks/useProject";
 
 interface TravelMapProps {
-  project: VNProject;
   currentNodeId: string;
   onTravel: (nodeId: string) => void;
 }
 
-export default function TravelMap({ project, currentNodeId, onTravel }: TravelMapProps) {
+export default function TravelMap({ currentNodeId, onTravel }: TravelMapProps) {
+  const { project } = useProject();
   const locations = Object.values(project.nodes).filter(n => n.nodeType === "location" && n.locationNodeData);
   if (locations.length === 0) return null;
 

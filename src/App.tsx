@@ -20,9 +20,9 @@ import {
   Package, Users, Layers, BookOpen, Settings, Pencil, Clock, BarChart3
 } from "lucide-react";
 import SearchPalette from "./components/SearchPalette";
-import { VerticalSlice } from "./dev/VerticalSlice";
 
 import { useAuth } from "./hooks/useAuth";
+import { ProjectProvider } from "./hooks/useProject";
 
 import { tryHandleOAuthRedirect } from "./services/auth";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -513,12 +513,12 @@ export default function App() {
 
   if (playtestStartId) {
     return (
-      <PlaytestSimulator
-        project={project}
-        startNodeId={playtestStartId}
-        onExit={() => setPlaytestStartId(null)}
-        onUpdateProject={handleUpdateProject}
-      />
+      <ProjectProvider project={project} updateProject={handleUpdateProject}>
+        <PlaytestSimulator
+          startNodeId={playtestStartId}
+          onExit={() => setPlaytestStartId(null)}
+        />
+      </ProjectProvider>
     );
   }
 
@@ -533,6 +533,7 @@ export default function App() {
   }
 
   return (
+    <ProjectProvider project={project} updateProject={handleUpdateProject}>
     <div className="h-screen flex flex-col bg-transparent overflow-hidden font-sans text-slate-200" id="app-root-container">
       <header className="glass-header shrink-0 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4 z-20">
         <div className="flex items-center gap-3 w-full sm:w-auto">
@@ -616,8 +617,6 @@ export default function App() {
         {activeTab === "storyboard" && (
           <div className="h-full flex flex-row overflow-hidden">
             <SceneDirectory
-              project={project}
-              onUpdateProject={handleUpdateProject}
               selectedNodeId={selectedNodeId}
               onSelectNode={(id) => { setSelectedNodeId(id); }}
               hiddenFolderIds={hiddenFolderIds}
@@ -629,8 +628,6 @@ export default function App() {
             />
             <div className="flex-1 h-full relative border-r border-white/5">
               <FlowchartCanvas
-                project={project}
-                onUpdateProject={handleUpdateProject}
                 selectedNodeId={selectedNodeId}
                 onSelectNode={(id) => { setSelectedNodeId(id); }}
                 onEnterPlaytest={(id) => setPlaytestStartId(id)}
@@ -643,10 +640,10 @@ export default function App() {
             </div>
           </div>
         )}
-        {activeTab === "items" && <ItemsManager project={project} onUpdateProject={handleUpdateProject} />}
-        {activeTab === "entities" && <EntitiesManager project={project} onUpdateProject={handleUpdateProject} />}
-        {activeTab === "calendar" && <CalendarManager project={project} onUpdateProject={handleUpdateProject} />}
-        {activeTab === "dashboard" && <Dashboard project={project} onGoToNode={handleGoToNode} />}
+        {activeTab === "items" && <ItemsManager />}
+        {activeTab === "entities" && <EntitiesManager />}
+        {activeTab === "calendar" && <CalendarManager />}
+        {activeTab === "dashboard" && <Dashboard onGoToNode={handleGoToNode} />}
       </main>
 
       {isProjectsModalOpen && (
@@ -708,7 +705,6 @@ export default function App() {
 
       {searchOpen && (
         <SearchPalette
-          project={project}
           onSelectNode={(id) => {
             setSelectedNodeId(id);
             setCenterNodeTrigger({ id, timestamp: Date.now() });
@@ -718,5 +714,6 @@ export default function App() {
         />
       )}
     </div>
+    </ProjectProvider>
   );
 }
